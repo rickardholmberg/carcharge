@@ -262,15 +262,27 @@ async def handle_special_day_delete(request: web.Request) -> web.Response:
 
 def create_app() -> web.Application:
     app = web.Application()
-    app.router.add_get("/", handle_index)
-    app.router.add_get("/stats", handle_stats_page)
-    app.router.add_get("/api/status", handle_status_json)
-    app.router.add_get("/api/stats", handle_stats_json)
-    app.router.add_post("/api/trips", handle_trip_add)
-    app.router.add_delete("/api/trips/{trip_id}", handle_trip_delete)
-    app.router.add_get("/api/special-days", handle_special_days_get)
-    app.router.add_post("/api/special-days", handle_special_day_add)
-    app.router.add_delete("/api/special-days/{date}", handle_special_day_delete)
+    routes = [
+        ("GET", "/", handle_index),
+        ("GET", "/stats", handle_stats_page),
+        ("GET", "/api/status", handle_status_json),
+        ("GET", "/api/stats", handle_stats_json),
+        ("POST", "/api/trips", handle_trip_add),
+        ("DELETE", "/api/trips/{trip_id}", handle_trip_delete),
+        ("GET", "/api/special-days", handle_special_days_get),
+        ("POST", "/api/special-days", handle_special_day_add),
+        ("DELETE", "/api/special-days/{date}", handle_special_day_delete),
+    ]
+    # The page's JS calls __BASE__/api/...; a proxy that strips the prefix sends
+    # /api/..., while opening the UI directly on the port sends /carcharge/api/...
+    # Serve both so neither access path silently 404s.
+    base = web_base_path()
+    prefixes = ["", base] if base else [""]
+    for prefix in prefixes:
+        for method, path, handler in routes:
+            app.router.add_route(method, prefix + path, handler)
+    if base:
+        app.router.add_get(base, handle_index)
     return app
 
 
@@ -388,6 +400,7 @@ async function addTrip() {
     body: JSON.stringify({depart_at: inp.value, soc_pct: soc}),
   });
   if (r.ok) { inp.value = ''; refresh(); }
+  else alert(`Could not save trip: ${r.status} ${await r.text()}`);
 }
 
 async function deleteTrip(id) {
