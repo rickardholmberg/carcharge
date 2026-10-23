@@ -286,6 +286,17 @@ def create_app() -> web.Application:
     return app
 
 
+def create_redirect_app(https_port: int) -> web.Application:
+    """Plain-HTTP app that sends every request to the HTTPS listener."""
+    async def redirect(request: web.Request) -> web.Response:
+        url = request.url.with_scheme("https").with_port(https_port)
+        raise web.HTTPPermanentRedirect(url)
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", redirect)
+    return app
+
+
 # ── HTML ──────────────────────────────────────────────────────────────────────
 
 _HTML = """<!DOCTYPE html>

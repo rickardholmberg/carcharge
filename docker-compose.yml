@@ -3,14 +3,20 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "8080:8080"   # redirects to HTTPS
+      - "8444:8444"
     volumes:
       - ./data:/data
+      # DSM's Let's Encrypt cert for pjuke (renewed by DSM; reloaded automatically)
+      - /usr/syno/etc/certificate/system:/certs:ro
     environment:
       - PYTHONUNBUFFERED=1
       - TZ=Europe/Stockholm
       # Required when served under an nginx subpath (no trailing slash):
       - WEB_BASE_PATH=/carcharge
+      - TLS_CERT_FILE=/certs/default/RSA-fullchain.pem
+      - TLS_KEY_FILE=/certs/default/RSA-privkey.pem
+      - HTTPS_PORT=8444
     logging:
       driver: "json-file"
       options:

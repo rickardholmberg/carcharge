@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import asyncio
 import logging
+import os
+import ssl
 import sys
 from pathlib import Path
 
@@ -12,7 +14,7 @@ from carcharge.mercedes import MercedesClient
 from carcharge.scheduler import ChargingService
 from carcharge.state import state
 from carcharge.trips import load_trips
-from carcharge.web import create_app, web_base_path
+from carcharge.web import create_app, create_redirect_app, web_base_path
 
 logging.basicConfig(
     level=logging.INFO,
@@ -23,6 +25,30 @@ log = logging.getLogger(__name__)
 
 CONFIG_PATH = Path("/data/config.yaml")
 WEB_PORT = 8080
+# HTTPS is enabled when both files are set (e.g. DSM's Let's Encrypt cert).
+TLS_CERT_FILE = os.environ.get("TLS_CERT_FILE", "")
+TLS_KEY_FILE = os.environ.get("TLS_KEY_FILE", "")
+HTTPS_PORT = int(os.environ.get("HTTPS_PORT", "8444"))
+TLS_RELOAD_INTERVAL_S = 3600
+
+
+def _tls_mtimes() -> tuple[float, float]:
+    return os.stat(TLS_CERT_FILE).st_mtime, os.stat(TLS_KEY_FILE).st_mtime
+
+
+async def _reload_tls_on_change(ctx: ssl.SSLContext) -> None:
+    """Pick up certificate renewals without a restart; new handshakes use the new cert."""
+    last = _tls_mtimes()
+    while True:
+        await asyncio.sleep(TLS_RELOAD_INTERVAL_S)
+        try:
+            current = _tls_mtimes()
+            if current != last:
+                ctx.load_cert_chain(TLS_CERT_FILE, TLS_KEY_FILE)
+                last = current
+                log.info("Reloaded TLS certificate from %s", TLS_CERT_FILE)
+        except Exception as exc:
+            log.warning("TLS certificate reload failed: %s", exc)
 
 
 async def main() -> None:
@@ -56,9 +82,20 @@ async def main() -> None:
             webapp = create_app()
             runner = web.AppRunner(webapp)
             await runner.setup()
-            site = web.TCPSite(runner, "0.0.0.0", WEB_PORT)
-            await site.start()
-            log.info("Web UI at http://0.0.0.0:%d", WEB_PORT)
+            if TLS_CERT_FILE and TLS_KEY_FILE:
+                ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+                ctx.load_cert_chain(TLS_CERT_FILE, TLS_KEY_FILE)
+                await web.TCPSite(runner, "0.0.0.0", HTTPS_PORT, ssl_context=ctx).start()
+                log.info("Web UI at https://0.0.0.0:%d", HTTPS_PORT)
+                tls_reload = asyncio.create_task(_reload_tls_on_change(ctx))  # keep a reference
+
+                redirect_runner = web.AppRunner(create_redirect_app(HTTPS_PORT))
+                await redirect_runner.setup()
+                await web.TCPSite(redirect_runner, "0.0.0.0", WEB_PORT).start()
+                log.info("http://0.0.0.0:%d redirects to HTTPS", WEB_PORT)
+            else:
+                await web.TCPSite(runner, "0.0.0.0", WEB_PORT).start()
+                log.info("Web UI at http://0.0.0.0:%d", WEB_PORT)
 
             await service.run()
 
