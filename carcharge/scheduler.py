@@ -6,6 +6,7 @@ Core service logic:
 import asyncio
 import logging
 import math
+import re
 from datetime import datetime, time, timedelta
 from typing import Optional
 
@@ -244,7 +245,7 @@ class ChargingService:
             if sid:
                 log.info("Stopping idle session %s so charging can resume", sid)
                 try:
-                    await self.epspot.stop_session(sid)
+                    await self.epspot.stop_session(sid, self.cfg.epspot.outlet_id)
                 except Exception as exc:
                     log.warning("Could not stop idle session %s: %s", sid, exc)
                 state.active_session_id = None
@@ -261,6 +262,16 @@ class ChargingService:
                     if not busy or attempt == 5:
                         break
                     log.warning("Outlet busy starting session (attempt %d/6): %s", attempt + 1, exc)
+                    # The outlet status doesn't always report the idle session's id,
+                    # but the 409 names it ("Session N already running") — stop that one.
+                    m = re.search(r"Session (\d+) already running", str(exc))
+                    if m:
+                        blocking = m.group(1)
+                        log.info("Stopping idle session %s named by the busy outlet", blocking)
+                        try:
+                            await self.epspot.stop_session(blocking, self.cfg.epspot.outlet_id)
+                        except Exception as stop_exc:
+                            log.warning("Could not stop idle session %s: %s", blocking, stop_exc)
                     await asyncio.sleep(5)
             self._kick_session_until = datetime.now() + timedelta(minutes=2)
             if last_err:

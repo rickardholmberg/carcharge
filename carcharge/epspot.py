@@ -193,8 +193,14 @@ class EpspotClient:
         log.info("Session created: id=%s", data.get("id"))
         return data
 
-    async def stop_session(self, session_id: str) -> Dict[str, Any]:
-        url = BASE_URL + f"infrastructure/user/session/{session_id}/stop"
+    async def stop_session(self, session_id: str, outlet_id: Optional[str] = None) -> Dict[str, Any]:
+        # New-model outlets keep sessions under their provider; the legacy user
+        # endpoint answers 404 "The session does not exist" for those (app: stopSessionV2).
+        refs = self._outlet_refs.get(outlet_id) if outlet_id else None
+        if refs and refs["use_new_model"]:
+            url = BASE_URL + f"infrastructure/provider/{refs['provider_ref']}/session/{session_id}/stop"
+        else:
+            url = BASE_URL + f"infrastructure/user/session/{session_id}/stop"
         async with self._session.post(url, headers=self._headers()) as resp:
             try:
                 data = await resp.json()
