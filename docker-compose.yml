@@ -1,7 +1,7 @@
 services:
   carcharge:
     build: .
-    restart: unless-stopped
+    restart: always
     ports:
       - "8080:8080"   # redirects to HTTPS
       - "8444:8444"
