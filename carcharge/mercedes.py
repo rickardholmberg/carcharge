@@ -120,6 +120,9 @@ class MercedesClient:
         self._session: Optional[aiohttp.ClientSession] = None
         self._device_id = _load_or_create_device_id()
         self._auth_backoff_until = 0.0
+        # The car rejects a command (RIS_COULD_NOT_SEND_COMMAND) that arrives while
+        # another is in flight, so send them one at a time.
+        self._command_lock = asyncio.Lock()
 
     async def __aenter__(self):
         jar = aiohttp.CookieJar()
@@ -580,6 +583,11 @@ class MercedesClient:
             raise
 
     async def _send_command(self, cmd_bytes: bytes, label: str) -> None:
+        """Send one command at a time; concurrent commands make the car reject one."""
+        async with self._command_lock:
+            await self._send_command_unlocked(cmd_bytes, label)
+
+    async def _send_command_unlocked(self, cmd_bytes: bytes, label: str) -> None:
         """Try WebSocket first, fall back to widget REST command endpoint."""
         try:
             await self._send_ws_command(cmd_bytes)
