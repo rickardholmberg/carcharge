@@ -45,6 +45,7 @@ class ChargingService:
         self._last_sent_soc_target: Optional[int] = None
         self._trip_committed: Optional[datetime] = None  # departure we've started charging for
         self._committed_target: Optional[int] = None      # trip target held until unplug
+        self._mercedes_refresh_error: Optional[str] = None
         self._last_limit_source: Optional[str] = None
         self._session_lock = asyncio.Lock()
         self._kick_session_until: Optional[datetime] = None
@@ -365,10 +366,15 @@ class ChargingService:
             vdata = await self.mercedes.get_vehicle_data()
             _update_mercedes_state(vdata)
             state.mercedes_ok = True
+            # A transient refresh failure (e.g. a 502) is over once a refresh succeeds;
+            # leave any other error (such as a failed climate prep) on display.
+            if state.last_error is not None and state.last_error == self._mercedes_refresh_error:
+                state.last_error = None
+            self._mercedes_refresh_error = None
         except Exception as exc:
             log.warning("Mercedes refresh failed: %s", exc)
             state.mercedes_ok = False
-            state.last_error = str(exc)
+            self._mercedes_refresh_error = state.last_error = str(exc)
 
     async def run(self) -> None:
         # Fetch charger GPS from Epspot; overrides config if available
