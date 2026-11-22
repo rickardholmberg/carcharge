@@ -168,11 +168,8 @@ class ChargingService:
         target = self._trip_soc_for(departure) if use_trip else ch.basic_soc_pct
         state.target_soc_pct = target
 
-        # Push the target SoC to the car so it doesn't stop early at its own limit
-        try:
-            await self.mercedes.send_charge_max_soc(target)
-        except Exception as exc:
-            log.warning("Could not set car charge target to %d%%: %s", target, exc)
+        # The car's own max-SoC is set only by the main loop, which knows whether a
+        # trip target should be held back at basic until its start time.
 
         if current_soc >= target:
             log.info("Battery %.0f%% ≥ target %d%% — nothing to do", current_soc, target)
